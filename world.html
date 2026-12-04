@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>세계 도시 3D 둘러보기</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/Widgets/widgets.css">
+<style>
+:root{--ink:#14171a;--bg:#ffffff;--line:#d9dee3;--accent:#1a73e8;--soft:#f2f4f6}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;font:15px/1.45 -apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;color:var(--ink);background:#0d1014}
+#map,#walkUI{position:fixed;left:0;top:0;right:0;bottom:0}
+#map .cesium-viewer-bottom{bottom:2px;left:auto;right:4px}
+#top{position:fixed;left:8px;right:8px;top:max(8px,env(safe-area-inset-top));z-index:20;display:flex;flex-direction:column;gap:6px;pointer-events:none;max-width:640px}
+#top>*{pointer-events:auto}
+.bar{display:flex;gap:6px;background:var(--bg);border-radius:12px;padding:6px;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+.bar input{flex:1;font-size:16px;border:0;outline:0;padding:8px 10px;background:var(--soft);border-radius:8px}
+button,a.btn{font:inherit;font-size:14px;border:0;border-radius:8px;padding:0 12px;min-height:40px;background:var(--soft);color:var(--ink);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+button.on{background:var(--ink);color:#fff}
+button.pri,a.btn.pri{background:var(--accent);color:#fff;font-weight:600}
+#chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+#chips::-webkit-scrollbar{display:none}
+#chips button{background:rgba(255,255,255,.94);box-shadow:0 1px 6px rgba(0,0,0,.2);flex:none;min-height:36px;border-radius:18px}
+#tools{position:fixed;right:8px;top:150px;z-index:20;display:flex;flex-direction:column;gap:6px}
+#tools button{background:rgba(255,255,255,.95);box-shadow:0 1px 6px rgba(0,0,0,.25);min-width:76px;font-size:13px}
+#tools button.pri{background:var(--accent);color:#fff}
+/* 지점 선택 시트 */
+#sheet{position:fixed;left:8px;right:8px;bottom:max(10px,env(safe-area-inset-bottom));z-index:25;background:var(--bg);border-radius:14px;padding:10px;box-shadow:0 4px 18px rgba(0,0,0,.35);display:none;flex-direction:column;gap:8px;max-width:520px;margin:0 auto}
+#sheet.show{display:flex}
+#sheetTitle{font-size:13px;color:#4a525a}
+#sheet .row{display:flex;gap:6px;flex-wrap:wrap}
+#sheet .row>*{flex:1 1 auto;padding:0 10px}
+#setup{position:fixed;inset:0;z-index:50;background:rgba(10,12,15,.7);display:none;align-items:center;justify-content:center;padding:16px}
+#setup.show{display:flex}
+.card{background:var(--bg);border-radius:14px;padding:18px;width:100%;max-width:460px;max-height:90vh;overflow:auto}
+.card h2{margin:0 0 4px;font-size:20px}
+.card p,.card li{margin:6px 0;font-size:14px;color:#4a525a}
+.card ol{padding-left:20px;margin:6px 0}
+.card label{display:block;font-weight:600;margin:12px 0 4px;font-size:14px}
+.card input{width:100%;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px}
+.card .row{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.card .row button{flex:1}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;background:rgba(20,23,26,.92);color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;display:none;max-width:90vw;text-align:center}
+body.sheet-open #toast{bottom:150px}
+body.walking #toast{bottom:auto;top:76px}
+#err{position:fixed;left:12px;right:12px;top:45%;z-index:15;color:#fff;text-align:center;display:none;font-size:15px}
+#err button{margin-top:10px}
+/* 1인칭 걷기 */
+#walkUI{z-index:12;display:none;touch-action:none;user-select:none;-webkit-user-select:none}
+body.walking #walkUI{display:block}
+body.walking #top,body.walking #tools,body.walking #sheet{display:none}
+#joy{position:absolute;left:22px;bottom:34px;width:128px;height:128px;border-radius:50%;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.55);box-shadow:0 2px 12px rgba(0,0,0,.3)}
+#knob{position:absolute;left:39px;top:39px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 2px 8px rgba(0,0,0,.35);pointer-events:none}
+#walkHint{position:absolute;right:12px;bottom:40px;max-width:46%;color:#fff;font-size:13px;text-align:right;text-shadow:0 1px 3px rgba(0,0,0,.8);pointer-events:none}
+#walkBar{position:fixed;left:8px;right:8px;top:max(8px,env(safe-area-inset-top));z-index:20;display:none;gap:6px;align-items:center;background:var(--bg);border-radius:12px;padding:6px;box-shadow:0 2px 10px rgba(0,0,0,.25);overflow-x:auto}
+body.walking #walkBar{display:flex}
+#walkBar button,#walkBar a.btn{flex:none;padding:0 10px;font-size:13px}
+#wInfo{flex:1;text-align:right;font-size:13px;color:#4a525a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:560px){#wInfo{display:none}}
+#cross{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;pointer-events:none;opacity:.7}
+#cross::before,#cross::after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#cross::before{left:6px;top:0;width:2px;height:14px}#cross::after{top:6px;left:0;height:2px;width:14px}
+#blocked{position:absolute;left:50%;top:58%;transform:translateX(-50%);color:#fff;background:rgba(200,40,30,.85);padding:4px 12px;border-radius:14px;font-size:13px;display:none;pointer-events:none}
+</style>
+<script>
+/* ===== 토큰 설정: 여기 직접 넣거나, 비워두면 첫 화면에서 입력받아 이 기기에 저장 ===== */
+var CONFIG = { ION_TOKEN: "" };
+window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/";
+</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/Cesium.js"></script>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="top">
+  <form class="bar" id="searchForm">
+    <input id="q" type="search" placeholder="도시·장소 검색 (예: 몽마르트르 언덕)" autocomplete="off">
+    <button class="pri" type="submit">검색</button>
+  </form>
+  <div id="chips"></div>
+</div>
+
+<div id="tools">
+  <button id="bWalk" class="pri">걷기</button>
+  <button id="bTop">위에서</button>
+  <button id="bSet">토큰 설정</button>
+</div>
+
+<div id="sheet">
+  <div id="sheetTitle">선택한 지점</div>
+  <div class="row">
+    <a id="sheetSV" class="btn pri" href="#" target="_blank" rel="noopener">스트리트뷰 열기</a>
+    <button id="sheetWalk">여기서 걷기</button>
+    <button id="sheetClose">닫기</button>
+  </div>
+</div>
+
+<div id="walkUI">
+  <div id="cross"></div>
+  <div id="blocked">앞이 막혀 있어요</div>
+  <div id="joy"><div id="knob"></div></div>
+  <div id="walkHint"></div>
+</div>
+<div id="walkBar">
+  <button id="wExit">걷기 끝</button>
+  <button id="wEye">높이: 눈높이</button>
+  <button id="wRun">속도: 걷기</button>
+  <a id="wSV" class="btn" href="#" target="_blank" rel="noopener">스트리트뷰</a>
+  <span id="wInfo"></span>
+</div>
+
+<div id="err"></div>
+<div id="toast"></div>
+
+<div id="setup">
+  <div class="card">
+    <h2>Cesium ion 토큰 입력</h2>
+    <p>카드 등록 없이 무료 계정으로 구글 실사 3D를 받습니다.</p>
+    <ol>
+      <li>ion.cesium.com 에서 가입 (구글·GitHub 계정 가능)</li>
+      <li>위쪽 <b>Access Tokens</b> 메뉴에서 <b>Default Token</b> 값을 복사</li>
+      <li>아래 칸에 붙여넣기</li>
+    </ol>
+    <p>3D가 안 뜨면 <b>Asset Depot</b>에서 'Google Photorealistic 3D Tiles'를 찾아 <b>Add to my assets</b>를 눌러주세요.</p>
+    <label for="kI">Cesium ion 액세스 토큰</label>
+    <input id="kI" type="text" placeholder="eyJ...">
+    <p>토큰은 이 기기 브라우저에만 저장됩니다.</p>
+    <div class="row">
+      <button id="bSave" class="pri">저장하고 시작</button>
+      <button id="bReset">토큰 지우기</button>
+      <button id="bCancel">닫기</button>
+    </div>
+  </div>
+</div>
+
+<script>
+{
+  const PLACES = [
+    { name: "도쿄 시부야", lon: 139.7005, lat: 35.6595 },
+    { name: "오사카 도톤보리", lon: 135.5013, lat: 34.6687 },
+    { name: "교토 기요미즈데라", lon: 135.7850, lat: 34.9949 },
+    { name: "뉴욕 타임스스퀘어", lon: -73.9855, lat: 40.7580 },
+    { name: "파리 에펠탑", lon: 2.2945, lat: 48.8584 },
+    { name: "런던 웨스트민스터", lon: -0.1246, lat: 51.5007 },
+    { name: "바르셀로나 사그라다 파밀리아", lon: 2.1744, lat: 41.4036 },
+    { name: "시드니 오페라하우스", lon: 151.2153, lat: -33.8568 }
+  ];
+  const START = PLACES[0];
+  const EYES = [{ n: "눈높이", h: 1.7 }, { n: "2층", h: 6 }, { n: "드론", h: 30 }];
+  const SPEEDS = [{ n: "걷기", v: 1.6 }, { n: "달리기", v: 6 }, { n: "달리기 x2", v: 12 }, { n: "달리기 x3", v: 18 }];
+
+  const $ = (id) => document.getElementById(id);
+  let TOKEN = CONFIG.ION_TOKEN;
+  try { TOKEN = TOKEN || localStorage.getItem("w3d_ion") || ""; } catch (e) {}
+
+  let viewer = null, tileset = null, marker = null, geocoder = null;
+  let toastT = 0, pendingWalk = false, picked = null;
+  const W = { on: false, lon: 0, lat: 0, h: 0, ground: null, head: 0, pitch: -3, eyeIdx: 0, spIdx: 0, jx: 0, jy: 0, keys: {},
+              last: 0, moving: false, gT: 0, cT: 0, blocked: false, blockHead: 0 };
+
+  const rad = (d) => d * Math.PI / 180;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  function toast(msg, ms) {
+    const t = $("toast"); t.textContent = msg; t.style.display = "block";
+    clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = "none"; }, ms || 2600);
+  }
+  function showErr(msg) {
+    const e = $("err"); e.textContent = msg;
+    const b = document.createElement("button"); b.textContent = "토큰 설정 열기"; b.onclick = openSetup;
+    e.appendChild(document.createElement("br")); e.appendChild(b); e.style.display = "block";
+  }
+  /* 구글 지도 스트리트뷰 링크 (키 불필요, 구글 지도 앱이나 새 탭에서 열림) */
+  function svUrl(lat, lon, heading) {
+    return "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + lat.toFixed(6) + "," + lon.toFixed(6) +
+      "&heading=" + Math.round(heading || 0) + "&pitch=0&fov=90";
+  }
+
+  /* ---------- 설정 창 ---------- */
+  function openSetup() { $("kI").value = TOKEN || ""; $("setup").classList.add("show"); }
+  $("bSet").onclick = openSetup;
+  $("bCancel").onclick = () => $("setup").classList.remove("show");
+  $("bSave").onclick = () => {
+    try { localStorage.setItem("w3d_ion", $("kI").value.trim()); }
+    catch (e) { toast("이 브라우저에선 저장이 안 됩니다. 파일 위쪽 CONFIG에 직접 넣어주세요", 5000); return; }
+    location.reload();
+  };
+  $("bReset").onclick = () => { try { localStorage.removeItem("w3d_ion"); } catch (e) {} location.reload(); };
+
+  /* ---------- 3D (CesiumJS + Cesium ion 경유 구글 실사 3D) ---------- */
+  async function start3D() {
+    if (!TOKEN) { openSetup(); return; }
+    if (!window.Cesium) { showErr("3D 엔진(Cesium)을 불러오지 못했습니다. 인터넷 연결을 확인해주세요."); return; }
+    Cesium.Ion.defaultAccessToken = TOKEN;
+    viewer = new Cesium.Viewer("map", {
+      globe: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
+      navigationHelpButton: false, animation: false, timeline: false, fullscreenButton: false,
+      infoBox: false, selectionIndicator: false
+    });
+    try {
+      tileset = await Cesium.createGooglePhotorealistic3DTileset({ onlyUsingWithGoogleGeocoder: true });
+      viewer.scene.primitives.add(tileset);
+    } catch (e) {
+      showErr("구글 실사 3D를 불러오지 못했습니다. 토큰이 맞는지, Asset Depot에서 Google Photorealistic 3D Tiles를 추가했는지 확인해주세요. (" + (e && e.message ? e.message : e) + ")");
+      return;
+    }
+    try { geocoder = new Cesium.IonGeocoderService({ scene: viewer.scene, geocodeProviderType: Cesium.IonGeocodeProviderType.GOOGLE }); } catch (e) {}
+    const h = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+    h.setInputAction((e) => {
+      if (W.on) return;
+      const ll = pickLonLat(e.position);
+      if (!ll) return;
+      if (pendingWalk) { pendingWalk = false; startWalk(ll.lon, ll.lat, Cesium.Math.toDegrees(viewer.camera.heading)); return; }
+      openSheet(ll);
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+    lookAt(START.lon, START.lat, 700, -35, 0, 0);
+    toast("건물이나 길을 탭하면 그 지점 메뉴가 열립니다", 3500);
+  }
+  function pickLonLat(pos) {
+    const sc = viewer.scene;
+    let c = null;
+    try { if (sc.pickPositionSupported) c = sc.pickPosition(pos); } catch (e) {}
+    if (!c) c = viewer.camera.pickEllipsoid(pos);
+    if (!c) return null;
+    const g = Cesium.Cartographic.fromCartesian(c);
+    return { lon: Cesium.Math.toDegrees(g.longitude), lat: Cesium.Math.toDegrees(g.latitude), h: g.height };
+  }
+  function lookAt(lon, lat, range, pitch, heading, dur) {
+    if (!viewer) return;
+    viewer.camera.flyToBoundingSphere(
+      new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(lon, lat, 40), 5),
+      { offset: new Cesium.HeadingPitchRange(rad(heading || 0), rad(pitch), range), duration: dur === undefined ? 2 : dur }
+    );
+  }
+  function setMarker(lon, lat) {
+    if (!viewer) return;
+    const p = Cesium.Cartesian3.fromDegrees(lon, lat);
+    if (!marker) {
+      marker = viewer.entities.add({ position: p, point: {
+        pixelSize: 16, color: Cesium.Color.fromCssColorString("#1a73e8"), outlineColor: Cesium.Color.WHITE, outlineWidth: 3,
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+    } else marker.position = p;
+    marker.show = !W.on;
+  }
+  function sampleH(lon, lat) {
+    try {
+      if (!viewer.scene.sampleHeightSupported) return null;
+      const h = viewer.scene.sampleHeight(Cesium.Cartographic.fromDegrees(lon, lat));
+      return typeof h === "number" && isFinite(h) ? h : null;
+    } catch (e) { return null; }
+  }
+
+  /* ---------- 지점 메뉴 ---------- */
+  function openSheet(ll) {
+    picked = ll;
+    setMarker(ll.lon, ll.lat);
+    $("sheetTitle").textContent = "선택한 지점 " + ll.lat.toFixed(5) + ", " + ll.lon.toFixed(5);
+    $("sheetSV").href = svUrl(ll.lat, ll.lon, Cesium.Math.toDegrees(viewer.camera.heading));
+    $("sheet").classList.add("show"); document.body.classList.add("sheet-open");
+  }
+  function closeSheet() { $("sheet").classList.remove("show"); document.body.classList.remove("sheet-open"); }
+  $("sheetClose").onclick = closeSheet;
+  $("sheetWalk").onclick = () => { if (picked) { closeSheet(); startWalk(picked.lon, picked.lat, Cesium.Math.toDegrees(viewer.camera.heading)); } };
+
+  function search(q) {
+    if (!geocoder) { toast("검색 기능을 준비하지 못했어요 (토큰 확인)"); return; }
+    geocoder.geocode(q).then((res) => {
+      const r = res && res[0];
+      if (!r) { toast("검색 결과가 없어요"); return; }
+      let c, range = 700;
+      if (r.destination instanceof Cesium.Rectangle) {
+        c = Cesium.Rectangle.center(r.destination);
+        const w = Cesium.Math.toDegrees(r.destination.width) * 111320 * Math.cos(c.latitude);
+        range = clamp(w * 1.2, 400, 6000);
+      } else c = Cesium.Cartographic.fromCartesian(r.destination);
+      const lon = Cesium.Math.toDegrees(c.longitude), lat = Cesium.Math.toDegrees(c.latitude);
+      closeSheet(); lookAt(lon, lat, range, -35, 0); setMarker(lon, lat);
+      toast(r.displayName, 3500);
+    }).catch(() => toast("검색에 실패했어요", 3000));
+  }
+
+  /* ---------- 1인칭 걷기 ---------- */
+  function compass(d) { return ["북", "북동", "동", "남동", "남", "남서", "서", "북서"][Math.round((((d % 360) + 360) % 360) / 45) % 8]; }
+  function offset(lon, lat, headDeg, m) {
+    const hr = rad(headDeg);
+    return { lat: lat + m * Math.cos(hr) / 111320, lon: lon + m * Math.sin(hr) / (111320 * Math.cos(rad(lat))) };
+  }
+  function angDiff(a, b) { return Math.abs((((a - b) % 360) + 540) % 360 - 180); }
+  async function startWalk(lon, lat, head) {
+    if (!viewer) return;
+    toast("출발 지점 잡는 중", 2000);
+    let g = null;
+    try {
+      const res = await viewer.scene.sampleHeightMostDetailed([Cesium.Cartographic.fromDegrees(lon, lat)]);
+      if (res && res[0] && isFinite(res[0].height)) g = res[0].height;
+    } catch (e) {}
+    if (g === null) g = sampleH(lon, lat);
+    W.lon = lon; W.lat = lat; W.head = head || 0; W.pitch = -3; W.ground = g;
+    W.h = (g !== null ? g : 40) + EYES[W.eyeIdx].h;
+    W.jx = W.jy = 0; W.keys = {}; W.blocked = false;
+    try { viewer.scene.screenSpaceCameraController.enableInputs = false; } catch (e) {}
+    if (marker) marker.show = false;
+    document.body.classList.add("walking");
+    $("walkHint").innerHTML = matchMedia("(pointer:fine)").matches
+      ? "W A S D / 방향키: 이동<br>Shift: 달리기 · 마우스 끌기: 둘러보기"
+      : "왼쪽 원: 이동<br>화면 끌기: 둘러보기";
+    W.on = true;
+    const begin = () => { if (!W.on) return; requestAnimationFrame((t) => { W.last = t; tick(t); }); };
+    viewer.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(lon, lat, W.h),
+      orientation: { heading: rad(W.head), pitch: rad(W.pitch), roll: 0 },
+      duration: 1.8, complete: begin, cancel: begin
+    });
+    if (g === null) toast("지면 높이를 아직 못 잡았어요. 잠시 후 자동 보정됩니다", 3500);
+  }
+  function stopWalk() {
+    W.on = false;
+    document.body.classList.remove("walking");
+    $("blocked").style.display = "none";
+    try { viewer.scene.screenSpaceCameraController.enableInputs = true; } catch (e) {}
+    setMarker(W.lon, W.lat);
+    lookAt(W.lon, W.lat, 350, -35, W.head);
+  }
+  function curSpeed() {
+    const k = W.keys, shift = k.ShiftLeft || k.ShiftRight;
+    let v = SPEEDS[W.spIdx].v;
+    if (shift && W.spIdx === 0) v = SPEEDS[1].v;
+    return v * (EYES[W.eyeIdx].h > 10 ? 4 : 1);
+  }
+  function tick(t) {
+    if (!W.on) return;
+    const dt = Math.min(0.1, Math.max(0, (t - W.last) / 1000)); W.last = t;
+    const k = W.keys, eye = EYES[W.eyeIdx].h;
+    let f = -W.jy, s = W.jx;
+    if (k.KeyW || k.ArrowUp) f += 1;
+    if (k.KeyS || k.ArrowDown) f -= 1;
+    if (k.KeyD) s += 1;
+    if (k.KeyA) s -= 1;
+    if (k.ArrowLeft || k.KeyQ) W.head -= 75 * dt;
+    if (k.ArrowRight || k.KeyE) W.head += 75 * dt;
+    f = clamp(f, -1, 1); s = clamp(s, -1, 1);
+    const speed = curSpeed();
+    W.moving = false;
+    if (Math.abs(f) > 0.08 || Math.abs(s) > 0.08) {
+      W.moving = true;
+      const mvHead = W.head + Math.atan2(s, f) * 180 / Math.PI;
+      const mag = Math.min(1, Math.hypot(f, s));
+      /* 눈높이일 때만 벽 충돌: 앞쪽 지면이 1.3m 넘게 높으면 건물로 보고 막음 (빠를수록 더 멀리 확인) */
+      if (W.eyeIdx === 0 && W.ground !== null) {
+        W.cT += dt;
+        if (W.cT > 0.1) {
+          W.cT = 0;
+          const a = offset(W.lon, W.lat, mvHead, Math.max(1, speed * 0.15)), ha = sampleH(a.lon, a.lat);
+          W.blocked = ha !== null && ha - W.ground > 1.3; W.blockHead = mvHead;
+        }
+      } else W.blocked = false;
+      if (!(W.blocked && angDiff(mvHead, W.blockHead) < 70)) {
+        const p = offset(W.lon, W.lat, mvHead, mag * speed * dt);
+        W.lon = p.lon; W.lat = p.lat;
+      }
+    } else W.blocked = false;
+    $("blocked").style.display = W.blocked && W.moving ? "block" : "none";
+    /* 지면 높이 갱신: 내려가는 건 그대로, 올라가는 건 1m 이하만 (지붕·나무 위로 튀는 것 방지) */
+    W.gT += dt;
+    if (W.gT > 0.25) {
+      W.gT = 0;
+      const g = sampleH(W.lon, W.lat);
+      if (g !== null && (W.ground === null || g - W.ground < 1.0)) W.ground = g;
+    }
+    const target = (W.ground !== null ? W.ground : 40) + eye;
+    W.h += (target - W.h) * Math.min(1, dt * 5);
+    W.head = ((W.head % 360) + 360) % 360;
+    viewer.camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(W.lon, W.lat, W.h),
+      orientation: { heading: rad(W.head), pitch: rad(W.pitch), roll: 0 }
+    });
+    $("wInfo").textContent = compass(W.head) + "쪽 · 시속 " + Math.round(speed * 3.6) + "km" + (W.ground === null ? " · 지면 높이 확인 중" : "");
+    requestAnimationFrame(tick);
+  }
+
+  /* 조이스틱과 시선 끌기 (터치·마우스 공통) */
+  let joyId = null, lookId = null, lx = 0, ly = 0;
+  const joy = $("joy"), knob = $("knob"), wui = $("walkUI");
+  function setJoy(e) {
+    const r = joy.getBoundingClientRect();
+    let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const R = r.width / 2 - 14, d = Math.hypot(dx, dy);
+    if (d > R) { dx = dx / d * R; dy = dy / d * R; }
+    W.jx = dx / R; W.jy = dy / R;
+    knob.style.transform = "translate(" + dx + "px," + dy + "px)";
+  }
+  wui.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (joy.contains(e.target) && joyId === null) { joyId = e.pointerId; setJoy(e); }
+    else if (lookId === null) { lookId = e.pointerId; lx = e.clientX; ly = e.clientY; }
+    try { wui.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  wui.addEventListener("pointermove", (e) => {
+    if (e.pointerId === joyId) setJoy(e);
+    else if (e.pointerId === lookId) {
+      W.head += (e.clientX - lx) * 0.3;
+      W.pitch = clamp(W.pitch - (e.clientY - ly) * 0.25, -85, 60);
+      lx = e.clientX; ly = e.clientY;
+    }
+  });
+  function endPtr(e) {
+    if (e.pointerId === joyId) { joyId = null; W.jx = W.jy = 0; knob.style.transform = ""; }
+    if (e.pointerId === lookId) lookId = null;
+  }
+  wui.addEventListener("pointerup", endPtr);
+  wui.addEventListener("pointercancel", endPtr);
+  window.addEventListener("keydown", (e) => {
+    if (!W.on || e.target.tagName === "INPUT") return;
+    if (e.code === "Escape") { stopWalk(); return; }
+    W.keys[e.code] = true;
+    if (e.code.indexOf("Arrow") === 0 || e.code === "Space") e.preventDefault();
+  });
+  window.addEventListener("keyup", (e) => { W.keys[e.code] = false; });
+  window.addEventListener("blur", () => { W.keys = {}; });
+
+  /* ---------- 버튼 ---------- */
+  $("chips").innerHTML = PLACES.map((p, i) => '<button data-i="' + i + '">' + p.name + "</button>").join("");
+  $("chips").onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const p = PLACES[+b.dataset.i]; closeSheet(); lookAt(p.lon, p.lat, 700, -35, 0);
+  };
+  $("searchForm").onsubmit = (e) => {
+    e.preventDefault();
+    const q = $("q").value.trim(); if (!q) return;
+    $("q").blur(); search(q);
+  };
+  $("bWalk").onclick = () => {
+    if (!viewer || !tileset) { toast("3D 지도가 아직 준비되지 않았어요"); return; }
+    if (picked && $("sheet").classList.contains("show")) { $("sheetWalk").click(); return; }
+    pendingWalk = true;
+    toast("걷기 시작할 지점을 탭하세요 (지붕 말고 길 위)", 4000);
+  };
+  $("bTop").onclick = () => {
+    if (!viewer) return;
+    const cv = viewer.scene.canvas;
+    const c = pickLonLat(new Cesium.Cartesian2(cv.clientWidth / 2, cv.clientHeight / 2)) || START;
+    lookAt(c.lon, c.lat, 800, -89, 0);
+  };
+  $("wExit").onclick = stopWalk;
+  $("wEye").onclick = () => {
+    W.eyeIdx = (W.eyeIdx + 1) % EYES.length; W.blocked = false;
+    $("wEye").textContent = "높이: " + EYES[W.eyeIdx].n;
+    toast(EYES[W.eyeIdx].n + " (" + EYES[W.eyeIdx].h + "m)" + (W.eyeIdx === 0 ? " · 벽에 막힘" : " · 건물 통과"));
+  };
+  $("wRun").onclick = () => {
+    W.spIdx = (W.spIdx + 1) % SPEEDS.length;
+    $("wRun").textContent = "속도: " + SPEEDS[W.spIdx].n;
+    $("wRun").classList.toggle("on", W.spIdx > 0);
+  };
+  /* 누르는 순간의 위치·방향으로 링크 갱신 후 열기 */
+  $("wSV").addEventListener("click", function () { this.href = svUrl(W.lat, W.lon, W.head); });
+
+  window.addEventListener("load", start3D);
+}
+</script>
+</body>
+</html>
