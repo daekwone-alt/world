@@ -56,7 +56,7 @@ body.walking #top,body.walking #tools,body.walking #sheet{display:none}
 body.walking #walkBar{display:flex}
 #walkBar button,#walkBar a.btn{flex:none;padding:0 10px;font-size:13px}
 #wInfo{flex:1;text-align:right;font-size:13px;color:#4a525a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media(max-width:560px){#wInfo{display:none}}
+@media(max-width:560px){#wInfo{display:none}#walkBar{gap:4px;padding:5px}#walkBar button,#walkBar a.btn{padding:0 7px;font-size:12px;min-height:38px}}
 #cross{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;pointer-events:none;opacity:.7}
 #cross::before,#cross::after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
 #cross::before{left:6px;top:0;width:2px;height:14px}#cross::after{top:6px;left:0;height:2px;width:14px}
@@ -83,6 +83,7 @@ window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesi
 <div id="tools">
   <button id="bWalk" class="pri">걷기</button>
   <button id="bTop">위에서</button>
+  <button id="bQ" class="qBtn">선명도: 보통</button>
   <button id="bSet">토큰 설정</button>
 </div>
 
@@ -103,8 +104,9 @@ window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesi
 </div>
 <div id="walkBar">
   <button id="wExit">걷기 끝</button>
-  <button id="wEye">높이: 눈높이</button>
+  <button id="wEye">높이: 드론</button>
   <button id="wRun">속도: 걷기</button>
+  <button id="wQ" class="qBtn">선명도: 보통</button>
   <a id="wSV" class="btn" href="#" target="_blank" rel="noopener">스트리트뷰</a>
   <span id="wInfo"></span>
 </div>
@@ -147,7 +149,12 @@ window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesi
   ];
   const START = PLACES[0];
   const EYES = [{ n: "눈높이", h: 1.7 }, { n: "2층", h: 6 }, { n: "드론", h: 30 }];
-  const SPEEDS = [{ n: "걷기", v: 1.6 }, { n: "달리기", v: 6 }, { n: "달리기 x2", v: 12 }, { n: "달리기 x3", v: 18 }];
+  const SPEEDS = [{ n: "걷기", v: 1.6 }, { n: "달리기", v: 6 }, { n: "x2", v: 12 }, { n: "x3", v: 18 }, { n: "x5", v: 30 }, { n: "x10", v: 60 }];
+  /* 선명도: 값이 작을수록 더 촘촘한 3D를 불러옴 (대신 무거워짐) */
+  const QUALS = [{ n: "보통", v: 16 }, { n: "높음", v: 8 }, { n: "최고", v: 4 }];
+  let qIdx = 0;
+  try { qIdx = clampIdx(+localStorage.getItem("w3d_q") || 0); } catch (e) {}
+  function clampIdx(i) { return i >= 0 && i < QUALS.length ? i : 0; }
 
   const $ = (id) => document.getElementById(id);
   let TOKEN = CONFIG.ION_TOKEN;
@@ -155,7 +162,7 @@ window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesi
 
   let viewer = null, tileset = null, marker = null, geocoder = null;
   let toastT = 0, pendingWalk = false, picked = null;
-  const W = { on: false, lon: 0, lat: 0, h: 0, ground: null, head: 0, pitch: -3, eyeIdx: 0, spIdx: 0, jx: 0, jy: 0, keys: {},
+  const W = { on: false, lon: 0, lat: 0, h: 0, ground: null, head: 0, pitch: -3, eyeIdx: 2, spIdx: 0, jx: 0, jy: 0, keys: {},
               last: 0, moving: false, gT: 0, cT: 0, blocked: false, blockHead: 0 };
 
   const rad = (d) => d * Math.PI / 180;
@@ -196,8 +203,11 @@ window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesi
       navigationHelpButton: false, animation: false, timeline: false, fullscreenButton: false,
       infoBox: false, selectionIndicator: false
     });
+    /* globe를 끄면 하늘(대기) 효과도 같이 꺼지므로 다시 켬 */
+    try { viewer.scene.skyAtmosphere.show = true; } catch (e) {}
     try {
       tileset = await Cesium.createGooglePhotorealistic3DTileset({ onlyUsingWithGoogleGeocoder: true });
+      tileset.maximumScreenSpaceError = QUALS[qIdx].v;
       viewer.scene.primitives.add(tileset);
     } catch (e) {
       showErr("구글 실사 3D를 불러오지 못했습니다. 토큰이 맞는지, Asset Depot에서 Google Photorealistic 3D Tiles를 추가했는지 확인해주세요. (" + (e && e.message ? e.message : e) + ")");
@@ -324,7 +334,7 @@ window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesi
     const k = W.keys, shift = k.ShiftLeft || k.ShiftRight;
     let v = SPEEDS[W.spIdx].v;
     if (shift && W.spIdx === 0) v = SPEEDS[1].v;
-    return v * (EYES[W.eyeIdx].h > 10 ? 4 : 1);
+    return v;
   }
   function tick(t) {
     if (!W.on) return;
@@ -451,6 +461,15 @@ window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesi
     $("wRun").textContent = "속도: " + SPEEDS[W.spIdx].n;
     $("wRun").classList.toggle("on", W.spIdx > 0);
   };
+  function showQ() { document.querySelectorAll(".qBtn").forEach((b) => { b.textContent = "선명도: " + QUALS[qIdx].n; }); }
+  function cycleQ() {
+    qIdx = (qIdx + 1) % QUALS.length;
+    if (tileset) tileset.maximumScreenSpaceError = QUALS[qIdx].v;
+    try { localStorage.setItem("w3d_q", String(qIdx)); } catch (e) {}
+    showQ();
+    toast("선명도 " + QUALS[qIdx].n + (qIdx === 2 ? " · 폰에선 느려지거나 데이터를 많이 쓸 수 있어요" : ""), 3000);
+  }
+  $("bQ").onclick = cycleQ; $("wQ").onclick = cycleQ; showQ();
   /* 누르는 순간의 위치·방향으로 링크 갱신 후 열기 */
   $("wSV").addEventListener("click", function () { this.href = svUrl(W.lat, W.lon, W.head); });
 
